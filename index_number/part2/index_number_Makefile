@@ -1,0 +1,66 @@
+# Exam index_number - MATH 458 Part II (MPI VV)
+CC      = mpicc
+CFLAGS  = -O2 -Wall -Wextra -std=c11
+SRC     = index_number_main.c index_number_vector.c index_number_matrix.c
+OBJ     = $(SRC:.c=.o)
+BIN     = index_number_parallel
+DATA    = index_number_scale.txt
+HOSTFILE ?= my_host
+MPIRUN  = mpirun --hostfile $(HOSTFILE)
+NVV     = 250000000
+NPS     = 1 2 3 4 5 6 7 8
+
+.PHONY: all run-vv plot clean
+
+all: $(BIN)
+
+$(BIN): $(OBJ)
+	$(CC) $(CFLAGS) -o $@ $(OBJ)
+
+index_number_main.o: index_number_main.c index_number_vector.h index_number_matrix.h
+	$(CC) $(CFLAGS) -c index_number_main.c -o $@
+index_number_vector.o: index_number_vector.c index_number_vector.h
+	$(CC) $(CFLAGS) -c index_number_vector.c -o $@
+index_number_matrix.o: index_number_matrix.c index_number_matrix.h
+	$(CC) $(CFLAGS) -c index_number_matrix.c -o $@
+
+run-vv: $(BIN)
+	@echo "N Core V.V/s M.V/s M.M/s" > $(DATA)
+	@for p in $(NPS); do \
+		echo "=== VV N=$(NVV) np=$$p ==="; \
+		$(MPIRUN) -np $$p ./$(BIN) $(NVV) vv $(DATA); \
+	done
+
+plot: $(DATA)
+	@awk 'BEGIN{print "P T"} /^[0-9]/{print $$2,$$3}' $(DATA) > index_number_scale_plot.dat; \
+	T1=`awk 'NR==2{print $$2; exit}' index_number_scale_plot.dat`; \
+	rm -f .tmp_plots.gp; \
+	echo 'set terminal pngcairo size 1400,900 font "Arial,14"' > .tmp_plots.gp; \
+	echo 'set xlabel "Number of Cores"' >> .tmp_plots.gp; \
+	echo 'set grid' >> .tmp_plots.gp; \
+	echo 'set xtics 1' >> .tmp_plots.gp; \
+	echo 'set xrange [0.5:8.5]' >> .tmp_plots.gp; \
+	echo "t1 = $$T1" >> .tmp_plots.gp; \
+	echo 'set key left top' >> .tmp_plots.gp; \
+	echo 'set output "index_number_scale_plot.png"' >> .tmp_plots.gp; \
+	echo 'set title "index_number VV Strong Scaling Time (N=2.5e8)"' >> .tmp_plots.gp; \
+	echo 'set ylabel "Wall time (s)"' >> .tmp_plots.gp; \
+	echo 'plot "index_number_scale_plot.dat" using 1:2 with linespoints lw 3 pt 7 ps 1.8 title "T_P"' >> .tmp_plots.gp; \
+	echo 'set output "index_number_speedup_plot.png"' >> .tmp_plots.gp; \
+	echo 'set title "index_number Strong Scaling Speedup"' >> .tmp_plots.gp; \
+	echo 'set ylabel "Speedup"' >> .tmp_plots.gp; \
+	echo 'set yrange [0:9]' >> .tmp_plots.gp; \
+	echo 'plot "index_number_scale_plot.dat" using 1:(t1/$$2) with linespoints lw 3 pt 7 ps 1.8 title "Measured", \' >> .tmp_plots.gp; \
+	echo '     "" using 1:1 with lines lw 2.5 dt 2 title "Ideal"' >> .tmp_plots.gp; \
+	echo 'set output "index_number_efficiency_plot.png"' >> .tmp_plots.gp; \
+	echo 'set title "index_number Parallel Efficiency"' >> .tmp_plots.gp; \
+	echo 'set ylabel "Efficiency (%)"' >> .tmp_plots.gp; \
+	echo 'set yrange [0:110]' >> .tmp_plots.gp; \
+	echo 'set key right top' >> .tmp_plots.gp; \
+	echo 'plot "index_number_scale_plot.dat" using 1:(100*t1/($$1*$$2)) with linespoints lw 3 pt 5 ps 1.8 title "E_P"' >> .tmp_plots.gp; \
+	gnuplot .tmp_plots.gp; \
+	rm -f .tmp_plots.gp; \
+	echo "Wrote Part II plots"
+
+clean:
+	rm -f $(OBJ) $(BIN) index_number_scale_plot.dat
